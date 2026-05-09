@@ -49,6 +49,8 @@ VITE_API_BASE_URL=https://api.privakyc.example
 VITE_STATUS_URL=https://status.privakyc.example
 ```
 
+A sample Aadhaar XML file (`sample-aadhaar.xml`) is included in the project root for testing the file upload functionality.
+
 ---
 
 ## Development

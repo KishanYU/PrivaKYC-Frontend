@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfflinePaperlessKyc>
+  <UidData>
+    <Poi>
+      <name>John Doe</name>
+      <dob>1990-05-15</dob>
+      <gender>M</gender>
+      <phone>9876543210</phone>
+      <email>john.doe@example.com</email>
+    </Poi>
+    <Poa>
+      <careof>S/O: Robert Doe</careof>
+      <house>123</house>
+      <street>Main Street</street>
+      <locality>Central Area</locality>
+      <vtc>Mumbai</vtc>
+      <dist>Mumbai</dist>
+      <state>Maharashtra</state>
+      <pc>400001</pc>
+      <country>India</country>
+    </Poa>
+    <Pht>Sample Photo Data</Pht>
+    <Uid>123456789012</Uid>
+  </UidData>
+  <Signature>Sample Signature Data</Signature>
+</OfflinePaperlessKyc>
