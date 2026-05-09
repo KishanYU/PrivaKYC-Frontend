@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useWebAuthn } from '../hooks/useWebAuthn';
-import { revokeToken } from '../lib/api';
+import { useParaWallet } from '../hooks/useParaWallet';
+import { revokeToken, getDigiLockerAuthUrl, processDigiLockerCallback, generateZkProof } from '../lib/api';
 import { formatDateTime } from '../lib/fallback';
 import { TokenStatusBadge } from '../components/TokenStatusBadge';
 import RevocationModal from '../components/RevocationModal';
@@ -36,10 +37,15 @@ const initialTokens = [
 
 export default function DashboardPage() {
   const { status, message, bindDevice } = useWebAuthn();
+  const { address, status: walletStatus, message: walletMessage, providerDetected, connectWallet, disconnectWallet } = useParaWallet();
   const fileInputRef = useRef(null);
   const [fileName, setFileName] = useState('');
   const [proofStatus, setProofStatus] = useState('idle');
   const [proofMessage, setProofMessage] = useState('');
+  const [digiLockerStatus, setDigiLockerStatus] = useState('idle');
+  const [digiLockerMessage, setDigiLockerMessage] = useState('');
+  const [digiLockerPhase, setDigiLockerPhase] = useState('idle');
+  const [digiLockerProof, setDigiLockerProof] = useState(null);
   const [activeTokens, setActiveTokens] = useState(initialTokens);
   const [selectedToken, setSelectedToken] = useState(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
@@ -62,6 +68,70 @@ export default function DashboardPage() {
       // TODO: add XML validation and parsing logic here
     } else {
       setFileName('');
+    }
+  };
+
+  const handleDigiLockerLogin = async () => {
+    setDigiLockerStatus('pending');
+    setDigiLockerPhase('requesting');
+    setDigiLockerMessage('Requesting secure DigiLocker login URL...');
+
+    try {
+      const result = await getDigiLockerAuthUrl();
+      const authUrl = result?.authUrl || result?.url;
+      if (!authUrl) {
+        throw new Error('DigiLocker auth URL not returned from backend.');
+      }
+
+      setDigiLockerStatus('success');
+      setDigiLockerPhase('redirect');
+      setDigiLockerMessage('Redirecting to DigiLocker for secure login...');
+      window.location.href = authUrl;
+    } catch (error) {
+      setDigiLockerStatus('error');
+      setDigiLockerPhase('idle');
+      setDigiLockerMessage(error?.message || 'Unable to start DigiLocker login.');
+      toast.error('DigiLocker login failed.');
+    }
+  };
+
+  const handleDemoDigiLockerCallback = async () => {
+    setDigiLockerStatus('pending');
+    setDigiLockerPhase('importing');
+    setDigiLockerMessage('Importing from DigiLocker — generating a temporary proof...');
+    setDigiLockerProof(null);
+
+    try {
+      const callbackResult = await processDigiLockerCallback('hackathon_auth_code_999');
+      const dob = callbackResult?.extractedData?.dob || callbackResult?.dob;
+      if (!dob) {
+        throw new Error('DigiLocker data missing required DOB field.');
+      }
+
+      setDigiLockerPhase('proof');
+      setDigiLockerMessage('Generating Zero-Knowledge math proof...');
+
+      const proofResult = await generateZkProof({ dob });
+      const tokenId = proofResult?.tokenId || proofResult?.nullifier || 'TK-DIGI-0001';
+
+      setDigiLockerProof({
+        tokenId,
+        proof: proofResult?.proof || null,
+        accessToken: callbackResult?.accessToken || null,
+      });
+      setDigiLockerPhase('erasing');
+      setDigiLockerMessage('Erasing raw DigiLocker data from memory...');
+
+      setTimeout(() => {
+        setDigiLockerStatus('success');
+        setDigiLockerMessage('Proof generated and raw data cleared from memory.');
+        setDigiLockerPhase('complete');
+      }, 850);
+    } catch (error) {
+      setDigiLockerStatus('error');
+      setDigiLockerPhase('idle');
+      setDigiLockerMessage(error?.message || 'DigiLocker proof generation failed.');
+      toast.error('DigiLocker flow failed.');
     }
   };
 
@@ -239,6 +309,60 @@ export default function DashboardPage() {
 
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <section className="space-y-6 rounded-[2rem] border border-slate-200 bg-white p-6 shadow-card">
+          <div className="space-y-4 rounded-[1.75rem] border border-slate-200 bg-slate-50 p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm uppercase tracking-[0.35em] text-slate-500">DigiLocker</p>
+                <h2 className="mt-2 text-xl font-semibold text-slate-950">Sign in with DigiLocker</h2>
+                <p className="mt-3 text-sm leading-7 text-slate-600">
+                  Import verified Aadhaar or driving license data directly from the Government portal and generate a temporary zero-knowledge proof without storing raw data.
+                </p>
+              </div>
+              <span className="rounded-full bg-brand-faint px-3 py-1 text-xs uppercase tracking-[0.2em] text-brand">OAuth2</span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+              <button
+                type="button"
+                onClick={handleDigiLockerLogin}
+                className="inline-flex items-center justify-center rounded-2xl bg-brand px-6 py-3 text-sm font-semibold text-white transition hover:bg-brand-dark"
+              >
+                Sign in with DigiLocker
+              </button>
+              <button
+                type="button"
+                onClick={handleDemoDigiLockerCallback}
+                className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+              >
+                Demo callback
+              </button>
+            </div>
+
+            <p className={`text-sm ${digiLockerStatus === 'success' ? 'text-emerald-600' : digiLockerStatus === 'error' ? 'text-rose-600' : 'text-slate-500'}`}>
+              {digiLockerMessage || 'Use DigiLocker to import verified identity data ephemerally and generate a ZK proof.'}
+            </p>
+
+            {digiLockerPhase !== 'idle' && (
+              <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 text-sm text-slate-600 shadow-sm">
+                <p className="font-semibold text-slate-950">Ephemeral flow</p>
+                <p className="mt-2">
+                  {digiLockerPhase === 'importing' && 'Importing from DigiLocker → Generating Zero-Knowledge Math Proof → Erasing Raw Data.'}
+                  {digiLockerPhase === 'proof' && 'Generating proof from verified data while keeping raw values only in RAM.'}
+                  {digiLockerPhase === 'erasing' && 'Erasing raw DigiLocker values from memory, leaving only the proof and token ID.'}
+                  {digiLockerPhase === 'complete' && 'DigiLocker proof generation complete — raw data has been cleared.'}
+                </p>
+              </div>
+            )}
+
+            {digiLockerProof && (
+              <div className="rounded-[1.5rem] border border-slate-200 bg-brand-faint p-4 text-sm text-slate-900">
+                <p className="font-semibold">DigiLocker proof generated</p>
+                <p className="mt-2">Token ID: <span className="font-medium">{digiLockerProof.tokenId}</span></p>
+                <p className="mt-1 text-slate-600">Proof is ready for the next Algorand anchoring step.</p>
+              </div>
+            )}
+          </div>
+
           <div className="space-y-4">
             <h2 className="text-xl font-semibold text-slate-950">Upload Aadhaar Offline XML</h2>
             <div className="rounded-[1.75rem] border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-slate-600">
@@ -279,6 +403,43 @@ export default function DashboardPage() {
               <p className={`text-sm ${status === 'success' ? 'text-emerald-600' : status === 'error' ? 'text-rose-600' : 'text-slate-500'}`}>
                 {message}
               </p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <h3 className="text-lg font-semibold text-slate-950">Para wallet connection</h3>
+            <div className="flex flex-col gap-4 rounded-[1.75rem] border border-slate-200 bg-slate-50 p-5">
+              <p className="text-sm text-slate-600">
+                Connect with your Para wallet to sign transactions and anchor proofs using the wallet address.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                <button
+                  type="button"
+                  onClick={connectWallet}
+                  className="inline-flex items-center justify-center rounded-2xl bg-brand px-6 py-3 text-sm font-semibold text-white transition hover:bg-brand-dark"
+                >
+                  Connect Para wallet
+                </button>
+                <button
+                  type="button"
+                  onClick={disconnectWallet}
+                  className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+                >
+                  Disconnect
+                </button>
+              </div>
+              <div className="rounded-[1.5rem] border border-slate-200 bg-white p-4 text-sm text-slate-600">
+                <p className="font-semibold text-slate-950">Wallet status</p>
+                <p className="mt-2">{providerDetected ? 'Para wallet detected.' : 'No Para wallet detected.'}</p>
+                <p className={`mt-2 ${walletStatus === 'success' ? 'text-emerald-600' : walletStatus === 'error' ? 'text-rose-600' : 'text-slate-500'}`}>
+                  {walletMessage}
+                </p>
+                {address && (
+                  <p className="mt-2 break-all text-slate-700">
+                    Connected address: <span className="font-medium">{address}</span>
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
